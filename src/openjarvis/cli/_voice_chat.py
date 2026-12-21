@@ -90,16 +90,21 @@ class VoiceSession:
         finally:
             self._synthesis_lock.release()
 
-    def warm_up(self) -> None:
-        """Load the STT and TTS models in a background thread.
+    def warm_up(self, *, include_tts: bool = True) -> None:
+        """Load the STT (and optionally TTS) models in a background thread.
 
         Both load lazily on first use, which on CPU adds tens of seconds to
         the first voice turn. Failures are only logged here; the real call
         reports them to the user.
         """
-        threading.Thread(target=self._warm_up, name="voice-warmup", daemon=True).start()
+        threading.Thread(
+            target=self._warm_up,
+            kwargs={"include_tts": include_tts},
+            name="voice-warmup",
+            daemon=True,
+        ).start()
 
-    def _warm_up(self) -> None:
+    def _warm_up(self, *, include_tts: bool = True) -> None:
         with self._stt_lock:
             try:
                 ensure_model = getattr(self.get_stt_backend(), "_ensure_model", None)
@@ -107,6 +112,8 @@ class VoiceSession:
                     ensure_model()
             except Exception:
                 logger.debug("STT warm-up failed", exc_info=True)
+        if not include_tts:
+            return
         with self._tts_lock:
             try:
                 backend = self.get_tts_backend()
@@ -198,19 +205,30 @@ class VoiceSession:
         self._tts_backend = None
 
 
-def read_voice_input(console: Any, session: VoiceSession) -> Optional[str] | object:
+def read_voice_input(
+    console: Any,
+    session: VoiceSession,
+    *,
+    confirm_transcript: bool = False,
+) -> Optional[str] | object:
     """Accept a typed command/message, or record after an empty submission."""
     try:
         typed = input("You> [type, or press Enter to speak] ")
     except (EOFError, KeyboardInterrupt):
         return VOICE_EXIT
     typed = typed.strip()
-    return typed if typed else record_voice(console, session)
+    return (
+        typed
+        if typed
+        else record_voice(console, session, confirm_transcript=confirm_transcript)
+    )
 
 
 def record_voice(
     console: Any,
     session: VoiceSession | None = None,
+    *,
+    confirm_transcript: bool = False,
 ) -> Optional[str] | object:
     """Record from mic, transcribe, and return text or a loop sentinel."""
     from openjarvis.speech.voice_io import record_until_silence
@@ -247,6 +265,14 @@ def record_voice(
         text = result.text.strip()
         if text:
             console.print(f"[bold]You (voice):[/bold] {_terminal_safe_text(text)}")
+            if confirm_transcript:
+                try:
+                    answer = input("Send? [Y/n] ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    return VOICE_EXIT
+                if answer not in ("", "y", "yes"):
+                    console.print("[dim]Cancelled.[/dim]")
+                    return None
             return text
         console.print("[dim]Nothing heard — try again.[/dim]")
         return None

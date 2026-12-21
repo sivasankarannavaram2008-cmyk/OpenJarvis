@@ -117,6 +117,13 @@ def _read_input(prompt: str = "You> ") -> Optional[str]:
     default=False,
     help="Enable voice I/O: mic input with silence detection + TTS response playback.",
 )
+@click.option(
+    "--voice-in",
+    "voice_in_mode",
+    is_flag=True,
+    default=False,
+    help="Enable push-to-talk local STT input only (no TTS); confirms transcript before sending.",
+)
 @runtime_cli_options
 def chat(
     engine_key: str | None,
@@ -127,6 +134,7 @@ def chat(
     system_prompt: str | None,
     persona_name: str | None,
     voice_mode: bool,
+    voice_in_mode: bool,
     num_ctx: int | None,
     num_gpu: int | None,
     skip_runtime_panel: bool,
@@ -283,7 +291,7 @@ def chat(
 
                     def _confirm(prompt: str) -> bool:
                         console.print(
-                            f"[yellow]Confirm:[/yellow] {prompt} [y/N] ",
+                            f"[yellow]Confirm:[/yellow] {escape(prompt)} \\[y/N] ",
                             end="",
                         )
                         ans = input().strip().lower()
@@ -342,19 +350,26 @@ def chat(
 
     # Keep voice state outside the core chat path so picker/runtime changes can
     # be layered independently. Loaded speech models live for this session.
-    voice_session = VoiceSession(config) if voice_mode else None
+    use_voice_input = voice_mode or voice_in_mode
+    voice_session = VoiceSession(config) if use_voice_input else None
     if voice_session is not None and sys.stdin.isatty():
         # Overlap model loading with the user's first utterance instead of
         # paying for it inside the first turn.
-        voice_session.warm_up()
+        voice_session.warm_up(include_tts=voice_mode)
 
     # Print banner
-    voice_hint = (
-        "  [magenta]Voice mode ON[/magenta] — type normally, or press Enter "
-        "to speak; silence stops recording.\n"
-        if voice_mode
-        else ""
-    )
+    if voice_mode:
+        voice_hint = (
+            "  [magenta]Voice mode ON[/magenta] — type normally, or press Enter "
+            "to speak; silence stops recording.\n"
+        )
+    elif voice_in_mode:
+        voice_hint = (
+            "  [magenta]Push-to-talk ON[/magenta] — type normally, or press Enter "
+            "to speak (STT only; confirms transcript before sending).\n"
+        )
+    else:
+        voice_hint = ""
     console.print(
         f"[green bold]OpenJarvis Chat[/green bold]\n"
         f"  Engine: [cyan]{_safe_rich_label(engine_name)}[/cyan]  "
@@ -421,9 +436,11 @@ def chat(
         for note in _notifications.diff(get_status()):
             console.print(f"[dim cyan]{note}[/dim cyan]")
 
-        if voice_mode:
+        if use_voice_input:
             assert voice_session is not None
-            result = read_voice_input(console, voice_session)
+            result = read_voice_input(
+                console, voice_session, confirm_transcript=voice_in_mode
+            )
             if result is VOICE_EXIT:
                 console.print("\n[dim]Goodbye![/dim]")
                 break
