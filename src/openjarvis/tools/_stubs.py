@@ -156,6 +156,10 @@ class BaseTool(ABC):
     def execute(self, **params: Any) -> ToolResult:
         """Execute the tool with the given parameters."""
 
+    def confirmation_prompt(self, params: Dict[str, Any]) -> Optional[str]:
+        """Return a confirmation prompt if this specific call needs approval."""
+        return None
+
     def to_openai_function(self) -> Dict[str, Any]:
         """Convert to OpenAI function-calling format."""
         from openjarvis.tools.description_loader import (
@@ -397,8 +401,9 @@ class ToolExecutor:
         if isinstance(params, dict):
             params.pop("_taint", None)
 
-        # Confirmation check for sensitive tools
-        if tool.spec.requires_confirmation:
+        # Confirmation check for sensitive tools or sensitive per-call arguments
+        custom_prompt = tool.confirmation_prompt(params)
+        if tool.spec.requires_confirmation or custom_prompt is not None:
             if not self._interactive or self._confirm_callback is None:
                 return ToolResult(
                     tool_name=tool_call.name,
@@ -409,7 +414,10 @@ class ToolExecutor:
                     ),
                     success=False,
                 )
-            prompt = f"Allow execution of tool '{tool_call.name}' with args {params}?"
+            prompt = (
+                custom_prompt
+                or f"Allow execution of tool '{tool_call.name}' with args {params}?"
+            )
             if not self._confirm_callback(prompt):
                 return ToolResult(
                     tool_name=tool_call.name,
