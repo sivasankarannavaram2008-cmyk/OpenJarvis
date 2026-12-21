@@ -51,6 +51,7 @@ _BUILTIN_TOOL_MODULES = (
     "browser_axtree",
     "proactive_tools",
     "open_app",
+    "create_reminder",
 )
 
 for _name in _BUILTIN_TOOL_MODULES:
