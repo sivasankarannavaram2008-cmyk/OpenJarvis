@@ -54,6 +54,7 @@ dependencies = [
     # IANA time-zone fallback for Windows and minimal container images.
     "tzdata>=2025.3",
     "websockets>=15.0.1",
+    "yt-dlp>=2026.12.12",
 ]
 
 [project.optional-dependencies]

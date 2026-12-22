@@ -52,6 +52,8 @@ _BUILTIN_TOOL_MODULES = (
     "proactive_tools",
     "open_app",
     "create_reminder",
+    "open_in_chrome",
+    "play_youtube",
 )
 
 for _name in _BUILTIN_TOOL_MODULES:
